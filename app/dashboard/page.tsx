@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   Circle,
   Columns3,
+  GripVertical,
   ListFilter,
   ListTodo,
   MoreHorizontal,
@@ -14,6 +15,7 @@ import {
 import { Sidebar } from "@/components/dashboard/sidebar";
 import { Header } from "@/components/dashboard/header";
 import { Button } from "@/components/ui/button";
+import { Pointer } from "@/components/ui/pointer";
 
 type TaskStatus = "Pending" | "In Progress" | "In Review" | "Completed";
 type ViewMode = "kanban" | "list";
@@ -118,6 +120,64 @@ export default function DashboardPage() {
   const [tasks, setTasks] = React.useState<Task[]>(initialTasks);
   const [draggingTaskId, setDraggingTaskId] = React.useState<string | null>(null);
   const [activeDropStatus, setActiveDropStatus] = React.useState<TaskStatus | null>(null);
+  const [dragPointerPosition, setDragPointerPosition] = React.useState<{ x: number; y: number } | null>(null);
+
+  React.useEffect(() => {
+    const html = document.documentElement;
+    const body = document.body;
+
+    const originalHtmlOverflow = html.style.overflow;
+    const originalBodyOverflow = body.style.overflow;
+    const originalHtmlHeight = html.style.height;
+    const originalBodyHeight = body.style.height;
+
+    html.style.overflow = "hidden";
+    html.style.height = "100%";
+    body.style.overflow = "hidden";
+    body.style.height = "100%";
+
+    return () => {
+      html.style.overflow = originalHtmlOverflow;
+      html.style.height = originalHtmlHeight;
+      body.style.overflow = originalBodyOverflow;
+      body.style.height = originalBodyHeight;
+    };
+  }, []);
+
+  React.useEffect(() => {
+    if (!draggingTaskId) {
+      return;
+    }
+
+    const updateDragPointerPosition = (event: DragEvent) => {
+      if (event.clientX === 0 && event.clientY === 0) {
+        return;
+      }
+
+      setDragPointerPosition({ x: event.clientX, y: event.clientY });
+    };
+
+    const styleElement = document.createElement("style");
+    styleElement.dataset.dragPointerStyle = "true";
+    styleElement.textContent = `
+      html[data-task-dragging="true"],
+      html[data-task-dragging="true"] * {
+        cursor: none !important;
+      }
+    `;
+
+    document.documentElement.dataset.taskDragging = "true";
+    document.head.appendChild(styleElement);
+    window.addEventListener("drag", updateDragPointerPosition);
+    window.addEventListener("dragover", updateDragPointerPosition);
+
+    return () => {
+      delete document.documentElement.dataset.taskDragging;
+      styleElement.remove();
+      window.removeEventListener("drag", updateDragPointerPosition);
+      window.removeEventListener("dragover", updateDragPointerPosition);
+    };
+  }, [draggingTaskId]);
 
   const visibleTasks = React.useMemo(() => {
     const projectName = projects.find(project => project.id === activeProject)?.name;
@@ -132,19 +192,23 @@ export default function DashboardPage() {
 
   const activeProjectName = projects.find(project => project.id === activeProject)?.name ?? "All projects";
   const completedCount = visibleTasks.filter(task => task.status === "Completed").length;
+  const draggingTask = tasks.find(task => task.id === draggingTaskId) ?? null;
 
   return (
-    <div className="flex h-screen bg-background">
+    <div className="flex h-screen overflow-hidden bg-background">
       <Sidebar projects={projects} activeProject={activeProject} setActiveProject={setActiveProject} />
 
       <main className="flex-1 overflow-auto">
         <Header onAddTask={() => undefined} />
 
-        <div className="space-y-6 p-6 lg:p-8">
+        <div className="space-y-6  p-6 lg:p-8">
           <section className="flex flex-col gap-4 border-b border-border pb-6 lg:flex-row lg:items-end lg:justify-between">
-            <div className="min-w-0">
+            <div className="min-w-0 flex w-full justify-between items-bottom">
+              <div className="">
+
               <p className="text-xs font-medium uppercase tracking-wide text-foreground/50">Task management</p>
               <h1 className="mt-2 font-display text-3xl font-semibold text-foreground">{activeProjectName}</h1>
+              </div>
               <div className="mt-3 flex flex-wrap items-center gap-3 text-sm text-foreground/60">
                 <span className="inline-flex items-center gap-1.5">
                   <ListTodo className="h-4 w-4" />
@@ -157,8 +221,12 @@ export default function DashboardPage() {
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-3">
-              <div className="inline-grid h-10 grid-cols-2 rounded-lg border border-border bg-card p-1">
+            
+          </section>
+          
+          <div className="border border-border overflow-hidden rounded-lg bg-card p-2">
+            <div className="border-b border-border flex justify-between flex-wrap items-end gap-3 pt-2 mb-2">
+              <div className="inline-grid h-10 grid-cols-2 rounded-lg  bg-card ">
                 <ViewModeButton
                   active={viewMode === "kanban"}
                   icon={<Columns3 className="h-4 w-4" />}
@@ -172,13 +240,11 @@ export default function DashboardPage() {
                   onClick={() => setViewMode("list")}
                 />
               </div>
-              <Button className="h-10">
+              <Button className="h-8 mb-2">
                 <Plus className="h-4 w-4" />
                 New task
               </Button>
-            </div>
-          </section>
-
+            </div>  
           {viewMode === "kanban" ? (
             <KanbanBoard
               activeDropStatus={activeDropStatus}
@@ -186,8 +252,12 @@ export default function DashboardPage() {
               onDragEnd={() => {
                 setDraggingTaskId(null);
                 setActiveDropStatus(null);
+                setDragPointerPosition(null);
               }}
-              onDragStart={setDraggingTaskId}
+              onDragStart={(taskId, position) => {
+                setDraggingTaskId(taskId);
+                setDragPointerPosition(position);
+              }}
               onDropTask={moveTaskToStatus}
               onSetActiveDropStatus={setActiveDropStatus}
               tasks={visibleTasks}
@@ -195,8 +265,13 @@ export default function DashboardPage() {
           ) : (
             <TaskList tasks={visibleTasks} />
           )}
+          </div>
         </div>
       </main>
+
+      {draggingTask && dragPointerPosition && (
+        <DragPointer position={dragPointerPosition} task={draggingTask} />
+      )}
     </div>
   );
 }
@@ -214,8 +289,8 @@ function ViewModeButton({ active, icon, label, onClick }: ViewModeButtonProps) {
       type="button"
       onClick={onClick}
       aria-pressed={active}
-      className={`inline-flex min-w-24 items-center justify-center gap-2 rounded-md px-3 text-sm font-medium transition-colors ${
-        active ? "bg-primary text-primary-foreground shadow-sm" : "text-foreground/60 hover:text-foreground"
+      className={`inline-flex rounded-0 min-w-24 items-center justify-center gap-2 px-3 pb-2 h-10 text-xs font-medium transition-colors ${
+        active ? "border-black border-b-1 text-foreground" : "text-foreground/60 hover:text-foreground"
       }`}
     >
       {icon}
@@ -228,7 +303,7 @@ interface KanbanBoardProps {
   activeDropStatus: TaskStatus | null;
   draggingTaskId: string | null;
   onDragEnd: () => void;
-  onDragStart: (taskId: string) => void;
+  onDragStart: (taskId: string, position: { x: number; y: number }) => void;
   onDropTask: (taskId: string, status: TaskStatus) => void;
   onSetActiveDropStatus: (status: TaskStatus | null) => void;
   tasks: Task[];
@@ -255,7 +330,7 @@ function KanbanBoard({
   };
 
   return (
-    <section className="grid gap-4 xl:grid-cols-4">
+    <section className="grid gap-4 xl:grid-cols-4 overflow-auto ">
       {columns.map(column => {
         const columnTasks = tasks.filter(task => task.status === column.status);
         const isActiveDropTarget = activeDropStatus === column.status;
@@ -353,7 +428,7 @@ function TaskList({ tasks }: { tasks: Task[] }) {
 interface TaskTileProps {
   dragging: boolean;
   onDragEnd: () => void;
-  onDragStart: (taskId: string) => void;
+  onDragStart: (taskId: string, position: { x: number; y: number }) => void;
   task: Task;
 }
 
@@ -361,7 +436,13 @@ function TaskTile({ dragging, onDragEnd, onDragStart, task }: TaskTileProps) {
   const handleDragStart = (event: React.DragEvent<HTMLElement>) => {
     event.dataTransfer.effectAllowed = "move";
     event.dataTransfer.setData("text/task-id", task.id);
-    onDragStart(task.id);
+
+    const dragImage = document.createElement("canvas");
+    dragImage.width = 1;
+    dragImage.height = 1;
+    event.dataTransfer.setDragImage(dragImage, 0, 0);
+
+    onDragStart(task.id, { x: event.clientX, y: event.clientY });
   };
 
   return (
@@ -373,6 +454,15 @@ function TaskTile({ dragging, onDragEnd, onDragStart, task }: TaskTileProps) {
         dragging ? "opacity-50 ring-2 ring-primary/30" : ""
       }`}
     >
+      {!dragging && (
+        <Pointer>
+          <div className="inline-flex items-center gap-1.5 rounded-full border border-primary/25 bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground shadow-lg shadow-primary/20">
+            <GripVertical className="h-3.5 w-3.5" />
+            Drag
+          </div>
+        </Pointer>
+      )}
+
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <h3 className="text-sm font-semibold leading-5 text-foreground group-hover:text-primary">{task.title}</h3>
@@ -401,6 +491,18 @@ function TaskTile({ dragging, onDragEnd, onDragStart, task }: TaskTileProps) {
         </span>
       </div>
     </article>
+  );
+}
+
+function DragPointer({ position }: { position: { x: number; y: number }; task: Task }) {
+  return (
+    <div
+      className="pointer-events-none fixed z-[60] inline-flex max-w-64 -translate-y-1/2 translate-x-3 items-center gap-2 rounded-full border border-primary/25 bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground shadow-xl shadow-primary/20"
+      style={{ left: position.x, top: position.y }}
+    >
+      <GripVertical className="h-3.5 w-3.5 shrink-0" />
+      <span className="truncate">Moving </span>
+    </div>
   );
 }
 
