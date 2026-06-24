@@ -9,7 +9,7 @@ interface HeaderProps {
 }
 
 export function Header({ onAddTask }: HeaderProps) {
-  const [notifications, setNotifications] = useState([
+  const [notifications] = useState([
     { id: 1, message: "Sarah commented on your design review", read: false },
     { id: 2, message: "Your PR has been approved", read: false },
     { id: 3, message: "New project invitation from Alex", read: true },
@@ -34,7 +34,10 @@ export function Header({ onAddTask }: HeaderProps) {
 
         {/* Right Side Actions */}
         <div className="flex items-center gap-4 ml-8">
-          
+          <Button onClick={onAddTask} size="sm">
+            <Plus className="h-4 w-4" />
+            Add task
+          </Button>
 
           {/* Notifications */}
           <div className="relative group">
